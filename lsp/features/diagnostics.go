@@ -26,10 +26,10 @@ func NewDiagnosticsProvider(linter *lint.Linter, log commonlog.Logger) *Diagnost
 func (d *DiagnosticsProvider) PublishDiagnostics(context *glsp.Context, uri protocol.DocumentUri, content string) {
 	// Run linting
 	violations := d.runLinting(content, string(uri))
-	
+
 	// Convert violations to diagnostics
 	diagnostics := d.convertViolationsToDiagnostics(violations)
-	
+
 	// Publish diagnostics
 	d.log.Info("Publishing diagnostics", "uri", uri, "count", len(diagnostics))
 	context.Notify(protocol.ServerTextDocumentPublishDiagnostics, &protocol.PublishDiagnosticsParams{
@@ -44,29 +44,29 @@ func (d *DiagnosticsProvider) runLinting(content, filename string) []*lint.Viola
 		d.log.Error("Linter not available")
 		return nil
 	}
-	
+
 	violations, err := d.linter.LintContent(content, filename)
 	if err != nil {
 		d.log.Error("Failed to run linting", "error", err)
 		return nil
 	}
-	
+
 	return violations
 }
 
 // convertViolationsToDiagnostics converts lint violations to LSP diagnostics
 func (d *DiagnosticsProvider) convertViolationsToDiagnostics(violations []*lint.Violation) []protocol.Diagnostic {
-	var diagnostics []protocol.Diagnostic
-	
+	diagnostics := make([]protocol.Diagnostic, 0)
+
 	for _, violation := range violations {
 		severity := d.convertSeverity(string(violation.Severity))
 		code := protocol.IntegerOrString{Value: violation.Rule.ID}
 		source := "qasm-lint"
-		
+
 		diagnostic := protocol.Diagnostic{
 			Range: protocol.Range{
 				Start: protocol.Position{
-					Line:      uint32(violation.Line - 1), // LSP uses 0-based line numbers
+					Line:      uint32(violation.Line - 1),   // LSP uses 0-based line numbers
 					Character: uint32(violation.Column - 1), // LSP uses 0-based column numbers
 				},
 				End: protocol.Position{
@@ -79,17 +79,17 @@ func (d *DiagnosticsProvider) convertViolationsToDiagnostics(violations []*lint.
 			Source:   &source,
 			Message:  violation.Message,
 		}
-		
+
 		// Add documentation URL if available
 		if violation.Rule.DocumentationURL != "" {
 			diagnostic.CodeDescription = &protocol.CodeDescription{
 				HRef: violation.Rule.DocumentationURL,
 			}
 		}
-		
+
 		diagnostics = append(diagnostics, diagnostic)
 	}
-	
+
 	return diagnostics
 }
 
@@ -106,3 +106,4 @@ func (d *DiagnosticsProvider) convertSeverity(severity string) protocol.Diagnost
 		return protocol.DiagnosticSeverityWarning
 	}
 }
+
