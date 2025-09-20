@@ -28,7 +28,7 @@ type Server struct {
 // NewServer creates a new QASM Language Server
 func NewServer(version string) *Server {
 	log := commonlog.GetLogger("qasm")
-	
+
 	// Initialize components
 	linter := lint.NewLinter("")
 	if err := linter.LoadRules(); err != nil {
@@ -40,15 +40,15 @@ func NewServer(version string) *Server {
 
 	formatter := formatter.NewFormatter()
 	highlighter := highlight.New()
-	
+
 	// Create document manager
 	docManager := documents.NewManager()
-	
+
 	// Create feature providers
 	diagnostics := features.NewDiagnosticsProvider(linter, log)
 	formattingProvider := features.NewFormattingProvider(formatter, log)
 	highlightingProvider := features.NewHighlightingProvider(highlighter, log)
-	
+
 	server := &Server{
 		log:          log,
 		docManager:   docManager,
@@ -56,10 +56,10 @@ func NewServer(version string) *Server {
 		formatting:   formattingProvider,
 		highlighting: highlightingProvider,
 	}
-	
+
 	// Setup protocol handlers
 	server.setupHandlers(version)
-	
+
 	return server
 }
 
@@ -88,7 +88,7 @@ func (s *Server) setupHandlers(version string) {
 func (s *Server) initialize(version string) func(*glsp.Context, *protocol.InitializeParams) (any, error) {
 	return func(context *glsp.Context, params *protocol.InitializeParams) (any, error) {
 		capabilities := s.handler.CreateServerCapabilities()
-		
+
 		// Configure semantic tokens
 		capabilities.SemanticTokensProvider = &protocol.SemanticTokensOptions{
 			Legend: protocol.SemanticTokensLegend{
@@ -102,9 +102,16 @@ func (s *Server) initialize(version string) func(*glsp.Context, *protocol.Initia
 			},
 			Full: protocol.True,
 		}
-		
+
 		capabilities.DocumentFormattingProvider = protocol.True
-		
+
+		// Request full document sync
+		syncKind := protocol.TextDocumentSyncKindFull
+		capabilities.TextDocumentSync = protocol.TextDocumentSyncOptions{
+			OpenClose: &protocol.True,
+			Change:    &syncKind,
+		}
+
 		return protocol.InitializeResult{
 			Capabilities: capabilities,
 			ServerInfo: &protocol.InitializeResultServerInfo{
@@ -127,21 +134,21 @@ func (s *Server) shutdown(context *glsp.Context) error {
 func (s *Server) textDocumentDidOpen(context *glsp.Context, params *protocol.DidOpenTextDocumentParams) error {
 	uri := params.TextDocument.URI
 	content := params.TextDocument.Text
-	
+
 	s.log.Info("Document opened", "uri", uri, "length", len(content))
-	
+
 	// Update document manager
 	s.docManager.DidOpen(uri, content)
-	
+
 	// Run diagnostics
 	s.diagnostics.PublishDiagnostics(context, uri, content)
-	
+
 	return nil
 }
 
 func (s *Server) textDocumentDidChange(context *glsp.Context, params *protocol.DidChangeTextDocumentParams) error {
 	uri := params.TextDocument.URI
-	
+
 	// Convert changes to proper type
 	var changes []protocol.TextDocumentContentChangeEvent
 	for _, change := range params.ContentChanges {
@@ -149,15 +156,15 @@ func (s *Server) textDocumentDidChange(context *glsp.Context, params *protocol.D
 			changes = append(changes, changeEvent)
 		}
 	}
-	
+
 	// Update document manager
 	content := s.docManager.DidChange(uri, changes)
-	
+
 	s.log.Info("Document changed", "uri", uri, "length", len(content))
-	
+
 	// Run diagnostics
 	s.diagnostics.PublishDiagnostics(context, uri, content)
-	
+
 	return nil
 }
 
@@ -168,7 +175,7 @@ func (s *Server) textDocumentSemanticTokensFull(context *glsp.Context, params *p
 		s.log.Error("Document not found for semantic tokens", "uri", uri)
 		return &protocol.SemanticTokens{Data: []uint32{}}, nil
 	}
-	
+
 	return s.highlighting.GetSemanticTokens(content)
 }
 
@@ -179,15 +186,15 @@ func (s *Server) textDocumentFormatting(context *glsp.Context, params *protocol.
 		s.log.Error("Document not found for formatting", "uri", uri)
 		return []protocol.TextEdit{}, nil
 	}
-	
+
 	formatted, err := s.formatting.FormatDocument(content)
 	if err != nil {
 		s.log.Error("Failed to format document", "uri", uri, "error", err)
 		return []protocol.TextEdit{}, err
 	}
-	
+
 	// Update document cache with formatted content
 	s.docManager.UpdateContent(uri, formatted)
-	
+
 	return s.formatting.CreateTextEdit(content, formatted), nil
 }
